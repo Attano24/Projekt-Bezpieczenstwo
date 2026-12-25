@@ -1,0 +1,6 @@
+# Wymuszenie uniksowych końców linii (LF) dla skryptów uruchamianych w Ubuntu VM
+*.sh text eol=lf
+*.py text eol=lf
+*.yaml text eol=lf
+*.jsonl text eol=lf
+*.md text eol=lf

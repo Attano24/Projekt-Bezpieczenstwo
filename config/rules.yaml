@@ -1,0 +1,220 @@
+# ==============================================================================
+# Zestaw reguł wykrywania incydentów dla prototypu HIDS (eBPF + Python)
+# Przedmiot: Bezpieczeństwo w systemach operacyjnych i programowaniu systemów
+# Temat 3:   Wykrywanie podejrzanych zachowań systemu za pomocą eBPF
+# ==============================================================================
+
+rules:
+  - id: "R001"
+    name: "Nieautoryzowany dostęp do bazy haseł (/etc/shadow)"
+    severity: "CRITICAL"
+    mitre: "T1003.008"
+    enabled: true
+    description: "Proces spoza mechanizmów uwierzytelniania systemu próbuje otworzyć plik ze skrótami haseł użytkowników."
+    conditions:
+      events: ["openat"]
+      filename_exact:
+        - "/etc/shadow"
+        - "/etc/gshadow"
+        - "/etc/security/opasswd"
+      comm_not_in:
+        - "passwd"
+        - "sudo"
+        - "su"
+        - "sshd"
+        - "login"
+        - "unix_chkpwd"
+        - "chage"
+        - "useradd"
+        - "usermod"
+        - "userdel"
+        - "systemd"
+        - "polkitd"
+        - "gdm-session-wor"
+
+  - id: "R002"
+    name: "Próba odczytu prywatnych kluczy kryptograficznych SSH"
+    severity: "HIGH"
+    mitre: "T1552.004"
+    enabled: true
+    description: "Narzędzie niebędące klientem OpenSSH otwiera prywatny klucz użytkownika lub klucz hosta (ryzyko eksfiltracji tożsamości)."
+    conditions:
+      events: ["openat"]
+      filename_contains:
+        - "/.ssh/id_rsa"
+        - "/.ssh/id_ed25519"
+        - "/.ssh/id_ecdsa"
+        - "/etc/ssh/ssh_host_"
+      comm_not_in:
+        - "ssh"
+        - "sshd"
+        - "ssh-keygen"
+        - "ssh-add"
+        - "ssh-agent"
+        - "scp"
+        - "sftp"
+        - "git"
+        - "dpkg"
+
+  - id: "R003"
+    name: "Próba modyfikacji krytycznej konfiguracji systemu i uprawnień"
+    severity: "CRITICAL"
+    mitre: "T1098"
+    enabled: true
+    description: "Otwarcie w trybie zapisu plików sterujących kontami, uprawnieniami sudo, harmonogramem zadań cron lub bibliotekami preload."
+    conditions:
+      events: ["openat"]
+      access_mode: "WRITE"
+      filename_exact:
+        - "/etc/passwd"
+        - "/etc/sudoers"
+        - "/etc/crontab"
+        - "/etc/ld.so.preload"
+        - "/etc/rc.local"
+      comm_not_in:
+        - "vipw"
+        - "visudo"
+        - "useradd"
+        - "usermod"
+        - "userdel"
+        - "groupadd"
+        - "passwd"
+        - "dpkg"
+        - "apt"
+        - "apt-get"
+
+  - id: "R004"
+    name: "Modyfikacja pliku authorized_keys (trwały tylny dostęp SSH)"
+    severity: "HIGH"
+    mitre: "T1098.004"
+    enabled: true
+    description: "Zapis do pliku ~/.ssh/authorized_keys pozwala atakującemu utrzymać trwały dostęp do konta bez znajomości hasła."
+    conditions:
+      events: ["openat"]
+      access_mode: "WRITE"
+      filename_contains:
+        - "/.ssh/authorized_keys"
+      comm_not_in:
+        - "ssh-copy-id"
+        - "sshd"
+
+  - id: "R005"
+    name: "Uruchomienie powłoki lub narzędzia rekonesansu przez usługę sieciową (Web Shell / RCE)"
+    severity: "CRITICAL"
+    mitre: "T1190"
+    enabled: true
+    description: "Proces serwera WWW, interpretera aplikacji lub bazy danych uruchamia powłokę systemową bądź narzędzie diagnostyczne."
+    conditions:
+      events: ["execve"]
+      pcomm_in:
+        - "nginx"
+        - "apache2"
+        - "httpd"
+        - "php-fpm"
+        - "gunicorn"
+        - "uvicorn"
+        - "tomcat"
+        - "caddy"
+        - "redis-server"
+      comm_in:
+        - "sh"
+        - "bash"
+        - "dash"
+        - "zsh"
+        - "nc"
+        - "ncat"
+        - "netcat"
+        - "socat"
+        - "curl"
+        - "wget"
+        - "whoami"
+        - "id"
+
+  - id: "R006"
+    name: "Wykonanie polecenia typu Reverse Shell lub skryptu pobieranego z sieci"
+    severity: "CRITICAL"
+    mitre: "T1059.004"
+    enabled: true
+    description: "Wykryto charakterystyczne argumenty linii poleceń używane do zestawienia zdalnej powłoki lub bezplikowego wykonania kodu."
+    conditions:
+      events: ["execve"]
+      cmdline_regex:
+        - "(nc|ncat|netcat|socat)\\s+.*(-e|-c)\\s+/(bin|usr/bin)/(ba)?sh"
+        - "/dev/(tcp|udp)/[0-9a-zA-Z.-]+/[0-9]+"
+        - "(curl|wget)\\s+.*\\|\\s*(ba)?sh"
+        - "base64\\s+(-d|--decode).*\\|\\s*(ba)?sh"
+        - "python3?\\s+-c\\s+.*socket.*subprocess"
+
+  - id: "R007"
+    name: "Uruchomienie programu z katalogu tymczasowego (/tmp, /dev/shm, /var/tmp)"
+    severity: "HIGH"
+    mitre: "T1204.002"
+    enabled: true
+    description: "Uruchomienie pliku wykonywalnego z katalogu zapisywalnego dla wszystkich użytkowników (typowe zachowanie dropperów i exploitów)."
+    conditions:
+      events: ["execve"]
+      filename_prefixes:
+        - "/tmp/"
+        - "/dev/shm/"
+        - "/var/tmp/"
+
+  - id: "R008"
+    name: "Nadanie bitu specjalnego SUID/SGID na pliku (eskalacja uprawnień)"
+    severity: "CRITICAL"
+    mitre: "T1548.001"
+    enabled: true
+    description: "Wywołanie chmod/fchmodat ustawiające bit SUID (04000) lub SGID (02000), mogące tworzyć trwałą furtkę do uprawnień root."
+    conditions:
+      events: ["chmod"]
+      suid_only: true
+      comm_not_in:
+        - "dpkg"
+        - "apt"
+        - "apt-get"
+
+  - id: "R009"
+    name: "Wychodzące połączenie sieciowe na podejrzany port (C2 / Reverse Shell / Miner)"
+    severity: "HIGH"
+    mitre: "T1571"
+    enabled: true
+    description: "Proces nawiązuje połączenie TCP na port powszechnie wykorzystywany przez narzędzia Metasploit, Netcat, IRC C2 lub koparki kryptowalut."
+    conditions:
+      events: ["connect"]
+      dest_ports_in: [4444, 4445, 1337, 31337, 5555, 6667, 9001, 3333, 14444]
+
+  - id: "R010"
+    name: "Bezpośrednie połączenie sieciowe nawiązane przez proces powłoki (bash/sh)"
+    severity: "CRITICAL"
+    mitre: "T1059.004"
+    enabled: true
+    description: "Interaktywna powłoka systemowa samodzielnie wywołuje connect() — jednoznaczny sygnał użycia mechanizmu /dev/tcp do reverse shell."
+    conditions:
+      events: ["connect"]
+      comm_in:
+        - "bash"
+        - "sh"
+        - "dash"
+        - "zsh"
+
+  - id: "R011"
+    name: "Nieuprawniona próba przejęcia identyfikatora root — setuid(0)"
+    severity: "HIGH"
+    mitre: "T1548"
+    enabled: true
+    description: "Proces działający z uprawnieniami zwykłego użytkownika wywołuje setuid(0) poza standardowymi narzędziami systemowymi (sudo/su)."
+    conditions:
+      events: ["setuid"]
+      require_non_root: true
+      target_uid: 0
+      comm_not_in:
+        - "sudo"
+        - "su"
+        - "pkexec"
+        - "passwd"
+        - "chsh"
+        - "chfn"
+        - "newgrp"
+        - "mount"
+        - "umount"
+        - "fusermount"
+        - "fusermount3"
